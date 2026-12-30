@@ -185,6 +185,9 @@ const mistKeys=()=>Object.keys(P.mist).filter(k=>ITEMS[k]);
 
 /* ---------- 語音 ---------- */
 let jaVoice=null;
+const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+/* iPhone：把聲音設成「播放」類，讓靜音鍵打開時也能出聲（iOS 17 以上） */
+try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
 const pickVoice=()=>{try{const v=speechSynthesis.getVoices().filter(v=>/^ja/i.test(v.lang));jaVoice=v.find(x=>x.localService&&/Kyoko|O-ren|Otoya|Hattori/i.test(x.name))||v.find(x=>x.localService)||v[0]||null}catch(e){}};
 try{pickVoice();speechSynthesis.addEventListener('voiceschanged',pickVoice)}catch(e){}
 let tipT=0;function tip(m){const el=$('sndtip');el.textContent=m;el.hidden=!m;clearTimeout(tipT);if(m)tipT=setTimeout(()=>el.hidden=true,6000)}
@@ -199,7 +202,8 @@ function speakList(ts,hooks){hooks=hooks||{};
       u.onerror=e=>{if(e.error!=='interrupted'&&e.error!=='canceled'&&!(hooks.quiet&&e.error==='not-allowed'))tip('沒有播出聲音（'+e.error+'）。請確認沒有開靜音、音量有開。')};
       S.speak(u)});
     setTimeout(()=>{if(tok===sayTok&&!started&&!S.speaking&&!hooks.quiet)tip('沒有播出聲音。請確認手機沒有開靜音、音量有開；iPhone 請把側邊靜音鍵關掉再點一次。')},2500)};
-  if(S.speaking||S.pending){S.cancel();setTimeout(go,80)}else go()}
+  /* iPhone 必須在點擊當下直接 speak，延遲會被擋掉；電腦版 Chrome 才需要等一下 */
+  if(S.speaking||S.pending){S.cancel();if(isIOS)go();else setTimeout(go,80)}else go()}
 const speak=(t,h)=>speakList([t],h);
 const stopSpeak=()=>{sayTok++;try{speechSynthesis.cancel()}catch(e){}};
 function paintRate(){document.querySelectorAll('[data-rate]').forEach(b=>b.classList.toggle('sel',+b.dataset.rate===P.rate))}
@@ -479,12 +483,14 @@ function viewMist(){setTop('錯誤筆記本',false);setTab('mist');
 function viewSettings(){setTop('設定',false);setTab('settings');
   $('app').innerHTML=`<h2>⚙️ 設定</h2>
   <div class="card"><b>發音速度</b><p class="muted" style="margin:4px 0 8px">剛開始用慢速聽清楚，熟了再調快。</p><button class="btn" data-rate=".6">慢</button> <button class="btn" data-rate=".85">中</button> <button class="btn" data-rate="1">正常</button></div>
+  <div class="card"><b>發音測試</b><p class="muted" style="margin:4px 0 8px">點了沒聲音時按這裡，把下面那行字截圖給邱小宏。</p><button class="btn" id="sndtest">🔊 測試發音</button><p id="snddiag" class="muted" style="margin:8px 0 0;font-size:14px"></p></div>
   <div class="card"><b>羅馬拼音</b><p class="muted" style="margin:4px 0 8px">日本小孩是直接讀假名的。學完平假名後，建議把拼音藏起來，逼自己讀假名。</p><button class="btn ${P.nor?'':'sel'}" data-nor="0">顯示拼音</button> <button class="btn ${P.nor?'sel':''}" data-nor="1">隱藏拼音</button></div>
   <div class="card"><b>備份進度</b><p class="muted" style="margin:4px 0 8px">進度只存在這支手機的這個瀏覽器裡。換手機或清除瀏覽器資料前，先把下面的備份碼存起來（例如傳到自己的 LINE）。</p>
     <button class="btn" id="mkb">產生備份碼</button> <button class="btn" id="cpb" hidden>複製</button><textarea id="bk" rows="4" readonly hidden></textarea></div>
   <div class="card"><b>還原進度</b><p class="muted" style="margin:4px 0 8px">把備份碼貼進來，按「還原」。這會蓋掉這支手機上現在的進度。</p><textarea id="rs" rows="4" placeholder="貼上備份碼"></textarea><div class="row" style="margin-top:8px"><button class="btn" id="rsb">還原</button><button class="btn" id="rsy" hidden style="background:var(--bad);color:#fff;border-color:var(--bad)">確定蓋掉現在的進度</button><span class="muted" id="rsm"></span></div></div>
   <div class="card"><b>關於</b><p class="muted" style="margin:4px 0 0">課程順序參考日本文部科學省的學習指導要領，內容為原創。筆順資料來自 KanjiVG（Ulrich Apel，CC BY-SA 3.0）。發音使用裝置內建的日文語音。外部影片連結屬於各自的網站。</p></div>`;
   paintRate();
+  $('sndtest').onclick=()=>{pickVoice();const n=(()=>{try{return speechSynthesis.getVoices().filter(v=>/^ja/i.test(v.lang)).length}catch(e){return -1}})();let st='未開始';$('snddiag').textContent='播放中…';speakList(['こんにちは。きこえますか？'],{onstart:()=>{st='有播出';show()},onend:()=>{st='播完';show()}});const show=()=>{$('snddiag').textContent=`狀態：${st}｜日文語音 ${n} 個｜使用：${jaVoice?jaVoice.name:'系統預設'}｜${matchMedia('(display-mode: standalone)').matches||navigator.standalone?'主畫面App':'瀏覽器'}｜${navigator.audioSession?'audioSession✓':'audioSession✗'}`};setTimeout(show,2600)};
   $('mkb').onclick=()=>{const t=btoa(unescape(encodeURIComponent(JSON.stringify(P))));$('bk').value='SEICHO1:'+t;$('bk').hidden=false;$('cpb').hidden=false;$('bk').select()};
   $('cpb').onclick=async()=>{try{await navigator.clipboard.writeText($('bk').value);$('cpb').textContent='已複製 ✓'}catch(e){$('bk').select();document.execCommand('copy');$('cpb').textContent='已複製 ✓'}};
   let parsed=null;
